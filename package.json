@@ -1,0 +1,19 @@
+{
+  "name": "songloft-plugin-play-autosave",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Songloft 插件：播放过的插件来源歌曲自动下载进本地音乐库",
+  "license": "MIT",
+  "scripts": {
+    "dev": "songloft-plugin dev",
+    "build": "songloft-plugin build",
+    "typecheck": "tsc --noEmit",
+    "sync-repo": "node scripts/sync-repo.mjs"
+  },
+  "devDependencies": {
+    "@songloft/plugin-builder": "^2.31.0",
+    "@songloft/plugin-sdk": "^2.31.0",
+    "typescript": "^5.9.0"
+  }
+}

@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>播放自动入库</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f4f6f8;
+    --card: #ffffff;
+    --text: #1b1f24;
+    --muted: #6b7280;
+    --line: #e6e9ef;
+    --accent: #1ed760;
+    --accent-ink: #0b3d1e;
+    --danger: #d14343;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 28px 20px 48px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+  .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .brand img { width: 40px; height: 40px; border-radius: 10px; }
+  h1 { font-size: 19px; margin: 0; font-weight: 650; }
+  .sub { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+  .pill {
+    flex: none; padding: 4px 12px; border-radius: 999px; font-size: 12px;
+    background: #e9edf2; color: var(--muted); white-space: nowrap;
+  }
+  .pill.on { background: #ddf7e6; color: #116b36; }
+  .pill.off { background: #fdecec; color: #a12c2c; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+    padding: 6px 18px; margin-bottom: 14px;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+  }
+  .row {
+    display: flex; align-items: center; justify-content: space-between; gap: 18px;
+    padding: 15px 0; border-bottom: 1px solid var(--line);
+  }
+  .row:last-of-type { border-bottom: none; }
+  .label { font-weight: 600; font-size: 14px; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .switch { position: relative; width: 46px; height: 26px; flex: none; }
+  .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+  .switch span {
+    position: absolute; inset: 0; border-radius: 999px; background: #d5dae2;
+    transition: background .18s ease;
+  }
+  .switch span::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px;
+    border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.18);
+    transition: transform .18s ease;
+  }
+  .switch input:checked + span { background: var(--accent); }
+  .switch input:checked + span::after { transform: translateX(20px); }
+  .field { padding: 14px 0 4px; }
+  input[type="text"] {
+    width: 100%; margin-top: 8px; padding: 10px 12px; font-size: 13px;
+    color: var(--text); background: #fbfcfd; border: 1px solid var(--line);
+    border-radius: 10px; outline: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  input[type="text"]:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(30,215,96,.15); }
+  .actions { display: flex; align-items: center; gap: 12px; padding: 12px 0 16px; }
+  button {
+    border: 0; border-radius: 10px; padding: 9px 18px; font-size: 13px; font-weight: 600;
+    background: var(--accent); color: var(--accent-ink); cursor: pointer;
+  }
+  button.ghost {
+    background: #eef1f5; color: #374151; padding: 6px 14px; font-weight: 500;
+  }
+  button:disabled { opacity: .55; cursor: default; }
+  .msg { font-size: 12px; color: var(--muted); }
+  .msg.err { color: var(--danger); }
+  .history-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 15px 0 12px; border-bottom: 1px solid var(--line);
+  }
+  .history-stats { font-size: 12px; color: var(--muted); }
+  .history-stats b { font-weight: 600; }
+  .history-stats .ok { color: #116b36; }
+  .history-stats .fail { color: var(--danger); }
+  .history-list { list-style: none; margin: 0; padding: 4px 0 10px; max-height: 460px; overflow-y: auto; }
+  .history-item { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .history-item:last-child { border-bottom: none; }
+  .badge {
+    flex: none; height: 20px; margin-top: 2px; padding: 0 8px; border-radius: 999px;
+    font-size: 11px; line-height: 20px; font-weight: 600;
+  }
+  .badge.ok { background: #ddf7e6; color: #116b36; }
+  .badge.fail { background: #fdecec; color: #a12c2c; }
+  .history-main { min-width: 0; flex: 1; }
+  .history-title { font-size: 13px; font-weight: 600; word-break: break-all; }
+  .history-meta { font-size: 12px; color: var(--muted); margin-top: 1px; word-break: break-all; }
+  .history-meta.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .history-time { flex: none; font-size: 11px; color: #9aa3af; margin-top: 3px; white-space: nowrap; }
+  .history-empty { padding: 18px 0 20px; color: var(--muted); font-size: 13px; }
+  .history-note { border-top: 1px solid var(--line); padding: 10px 0 14px; color: #9aa3af; font-size: 12px; }
+  .note ul { margin: 6px 0 12px; padding-left: 20px; color: var(--muted); font-size: 13px; }
+  .note li { margin: 4px 0; }
+  footer { text-align: center; color: #9aa3af; font-size: 12px; margin-top: 20px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <img src="static/icon.svg" alt="">
+      <div>
+        <h1>播放自动入库</h1>
+        <div class="sub">插件来源歌曲 · 播放即自动下载到本地</div>
+      </div>
+    </div>
+    <span id="state" class="pill">读取中…</span>
+  </header>
+
+  <section class="card">
+    <div class="row">
+      <div>
+        <div class="label">自动下载</div>
+        <div class="hint">插件来源的网络歌曲，在缓存完成后自动转存进本地音乐库</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="enabled"><span></span></label>
+    </div>
+    <div class="row">
+      <div>
+        <div class="label">写入 ID3 标签</div>
+        <div class="hint">下载时写入歌名、歌手、专辑、封面与歌词</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="embed"><span></span></label>
+    </div>
+    <div class="field">
+      <div class="label">保存路径模板</div>
+      <input id="tpl" type="text" spellcheck="false" placeholder="downloads/{artist}-{album}/{title}">
+      <div class="hint">可用变量：{artist} {album} {title}，相对宿主 music 目录</div>
+    </div>
+    <div class="actions">
+      <button id="save">保存并应用</button>
+      <span id="msg" class="msg"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="history-head">
+      <div>
+        <div class="label">自动下载历史</div>
+        <div id="stats" class="history-stats">加载中…</div>
+      </div>
+      <button id="refresh" class="ghost">刷新</button>
+    </div>
+    <ul id="history" class="history-list"></ul>
+    <div class="history-note">历史来自服务器日志（最近 10 MiB），失败会显示原因；更早的记录会被日志滚动覆盖。</div>
+  </section>
+
+  <section class="card note">
+    <div class="label">说明</div>
+    <ul>
+      <li>只处理插件来源的在线歌曲，本地歌曲无需重复下载。</li>
+      <li>安装本插件前已经缓存的歌不会补下载，可在对应插件页面批量下载补齐。</li>
+      <li>下载后歌曲会变为“本地”，下次播放直接读本地文件。</li>
+    </ul>
+  </section>
+
+  <footer>play-autosave · <span id="ver">1.0.0</span></footer>
+</div>
+<script>
+(function () {
+  var BASE = '/api/v1/jsplugin/play-autosave';
+  var LOGS_URL = '/api/v1/logs/export';
+  var $ = function (id) { return document.getElementById(id); };
+  var stateEl = $('state');
+  var msgEl = $('msg');
+  var enabledEl = $('enabled');
+  var embedEl = $('embed');
+  var tplEl = $('tpl');
+  var saveEl = $('save');
+  var refreshEl = $('refresh');
+  var statsEl = $('stats');
+  var historyEl = $('history');
+
+  var MAX_ITEMS = 100;
+
+  function readToken() {
+    var qs = new URLSearchParams(location.search);
+    var fromUrl = qs.get('access_token');
+    if (fromUrl) {
+      try { localStorage.setItem('songloft-auth', JSON.stringify({ accessToken: fromUrl })); } catch (e) {}
+      return fromUrl;
+    }
+    try {
+      var raw = localStorage.getItem('songloft-auth');
+      var obj = raw ? JSON.parse(raw) : null;
+      return obj && obj.accessToken ? obj.accessToken : '';
+    } catch (e) { return ''; }
+  }
+
+  function api(path, options) {
+    var opt = options || {};
+    var headers = { 'Content-Type': 'application/json' };
+    var token = readToken();
+    if (token) headers['Authorization'] = 'Bearer ' + token;
+    return fetch(BASE + path, {
+      method: opt.method || 'GET',
+      headers: headers,
+      body: opt.body ? JSON.stringify(opt.body) : undefined
+    }).then(function (res) {
+      return res.text().then(function (text) {
+        var data = null;
+        try { data = text ? JSON.parse(text) : null; } catch (e) {}
+        if (!res.ok) {
+          var message = (data && (data.error || data.msg)) || ('HTTP ' + res.status);
+          throw new Error(message);
+        }
+        return data;
+      });
+    });
+  }
+
+  function setMsg(text, isErr) {
+    msgEl.textContent = text || '';
+    msgEl.className = 'msg' + (isErr ? ' err' : '');
+  }
+
+  function applyState(cfg) {
+    enabledEl.checked = cfg.enabled === true;
+    embedEl.checked = cfg.embedMetadata === true;
+    tplEl.value = cfg.pathTemplate || '';
+    stateEl.textContent = cfg.enabled ? '已开启' : '已关闭';
+    stateEl.className = 'pill ' + (cfg.enabled ? 'on' : 'off');
+  }
+
+  function loadStatus() {
+    setMsg('');
+    api('/status').then(function (data) {
+      applyState(data);
+    }).catch(function (e) {
+      stateEl.textContent = '读取失败';
+      stateEl.className = 'pill off';
+      setMsg(e.message || '读取失败', true);
+    });
+  }
+
+  saveEl.addEventListener('click', function () {
+    var tpl = tplEl.value.trim();
+    if (!tpl) {
+      setMsg('路径模板不能为空', true);
+      return;
+    }
+    saveEl.disabled = true;
+    setMsg('保存中…');
+    api('/config', {
+      method: 'POST',
+      body: {
+        enabled: enabledEl.checked,
+        embedMetadata: embedEl.checked,
+        pathTemplate: tpl
+      }
+    }).then(function (data) {
+      var cfg = (data && data.config) || {
+        enabled: enabledEl.checked,
+        embedMetadata: embedEl.checked,
+        pathTemplate: tpl
+      };
+      applyState(cfg);
+      setMsg('已保存并生效');
+    }).catch(function (e) {
+      setMsg('保存失败：' + (e.message || e), true);
+    }).then(function () {
+      saveEl.disabled = false;
+    });
+  });
+
+  function fmtTime(raw) {
+    // 2026-12-24T16:31:26.040+08:00 -> 2026-12-24 16:31:26
+    if (!raw) return '';
+    var s = String(raw);
+    var t = s.indexOf('T');
+    if (t > 0) s = s.slice(0, t) + ' ' + s.slice(t + 1);
+    var dot = s.indexOf('.');
+    if (dot > 0) s = s.slice(0, dot);
+    return s;
+  }
+
+  function addRow(item) {
+    var li = document.createElement('li');
+    li.className = 'history-item';
+
+    var badge = document.createElement('span');
+    badge.className = 'badge ' + (item.ok ? 'ok' : 'fail');
+    badge.textContent = item.ok ? '成功' : '失败';
+    li.appendChild(badge);
+
+    var main = document.createElement('div');
+    main.className = 'history-main';
+
+    var title = document.createElement('div');
+    title.className = 'history-title';
+    title.textContent = item.title || ('歌曲 ' + item.songId);
+    main.appendChild(title);
+
+    var meta = document.createElement('div');
+    meta.className = 'history-meta' + (item.ok ? ' mono' : '');
+    meta.textContent = item.ok ? ('→ ' + (item.path || '')) : (item.error || '未知错误');
+    main.appendChild(meta);
+    li.appendChild(main);
+
+    var time = document.createElement('div');
+    time.className = 'history-time';
+    time.textContent = fmtTime(item.time);
+    li.appendChild(time);
+
+    historyEl.appendChild(li);
+  }
+
+  function loadHistory() {
+    refreshEl.disabled = true;
+    statsEl.textContent = '加载中…';
+    historyEl.innerHTML = '';
+    var token = readToken();
+    var headers = {};
+    if (token) headers['Authorization'] = 'Bearer ' + token;
+    fetch(LOGS_URL, { headers: headers }).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.text();
+    }).then(function (text) {
+      var lines = text.split('\n');
+      var okCount = 0;
+      var failCount = 0;
+      var items = [];
+      var reOk = /time=(\S+).*msg="auto-download completed" songID=(\d+) title="([^"]*)" path="([^"]*)"/;
+      var reFail = /time=(\S+).*msg="auto-download failed" songID=(\d+) title="([^"]*)" error="([^"]*)"/;
+      for (var i = lines.length - 1; i >= 0; i--) {
+        var line = lines[i];
+        if (line.indexOf('auto-download') === -1) continue;
+        var m = reOk.exec(line);
+        if (m) {
+          okCount++;
+          if (items.length < MAX_ITEMS) {
+            items.push({ ok: true, time: m[1], songId: m[2], title: m[3], path: m[4] });
+          }
+          continue;
+        }
+        m = reFail.exec(line);
+        if (m) {
+          failCount++;
+          if (items.length < MAX_ITEMS) {
+            items.push({ ok: false, time: m[1], songId: m[2], title: m[3], error: m[4] });
+          }
+        }
+      }
+      statsEl.innerHTML = '';
+      var okEl = document.createElement('span');
+      okEl.className = 'ok';
+      okEl.innerHTML = '成功 <b>' + okCount + '</b>';
+      var failEl = document.createElement('span');
+      failEl.className = 'fail';
+      failEl.style.marginLeft = '10px';
+      failEl.innerHTML = '失败 <b>' + failCount + '</b>';
+      var tip = document.createElement('span');
+      tip.style.marginLeft = '10px';
+      tip.textContent = '最近 ' + items.length + ' 条';
+      statsEl.appendChild(okEl);
+      statsEl.appendChild(failEl);
+      if (items.length > 0) statsEl.appendChild(tip);
+
+      if (items.length === 0) {
+        var empty = document.createElement('div');
+        empty.className = 'history-empty';
+        empty.textContent = '还没有自动下载记录，播放一首插件来源的歌试试。';
+        historyEl.appendChild(empty);
+      } else {
+        for (var k = 0; k < items.length; k++) addRow(items[k]);
+      }
+    }).catch(function (e) {
+      statsEl.textContent = '历史加载失败';
+      var err = document.createElement('div');
+      err.className = 'history-empty';
+      err.textContent = '读取服务器日志失败：' + (e.message || e);
+      historyEl.appendChild(err);
+    }).then(function () {
+      refreshEl.disabled = false;
+    });
+  }
+
+  refreshEl.addEventListener('click', loadHistory);
+
+  loadStatus();
+  loadHistory();
+})();
+</script>
+</body>
+</html>

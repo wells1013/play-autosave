@@ -1,0 +1,6 @@
+node_modules/
+build/
+dist/
+.songloft-dev.json
+*.log
+.DS_Store
