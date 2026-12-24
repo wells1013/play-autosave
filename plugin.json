@@ -9,5 +9,10 @@
   "main": "main.js",
   "icon": "icon.svg",
   "minHostVersion": "2.9.0",
-  "permissions": ["storage", "songs.write"]
+  "permissions": [
+    "storage",
+    "songs.write"
+  ],
+  "updateUrl": "https://raw.githubusercontent.com/wells1013/play-autosave/main/plugin.json",
+  "download_url": "https://github.com/wells1013/play-autosave/releases/latest/download/play-autosave.jsplugin.zip"
 }
