@@ -167,7 +167,7 @@
     </ul>
   </section>
 
-  <footer>play-autosave · <span id="ver">1.0.1</span></footer>
+  <footer>play-autosave · <span id="ver">1.0.3</span></footer>
 </div>
 <script>
 (function () {
@@ -224,6 +224,25 @@
         return data;
       });
     });
+  }
+
+  // 页脚版本号取宿主上的实际插件版本，避免发布后与 plugin.json 脱节
+  function loadVersion() {
+    var el = $('ver');
+    var token = readToken();
+    var headers = {};
+    if (token) headers['Authorization'] = 'Bearer ' + token;
+    fetch('/api/v1/jsplugins', { headers: headers }).then(function (res) {
+      return res.json();
+    }).then(function (data) {
+      var list = (data && data.plugins) || [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].entry_path === 'play-autosave' && list[i].version) {
+          el.textContent = list[i].version;
+          return;
+        }
+      }
+    }).catch(function () {});
   }
 
   function setMsg(text, isErr) {
@@ -438,6 +457,7 @@
   });
 
   loadStatus();
+  loadVersion();
   loadHistory(false);
 })();
 </script>
