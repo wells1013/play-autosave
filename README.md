@@ -2,7 +2,7 @@
 
 把**播放过的插件来源网络歌曲**自动下载进 Songloft 本地音乐库。开启后，洛雪音源、网易云插件、音乐桥等任何插件导入的 `remote` 歌曲，在缓存完成后由宿主自动转存为本地文件（写入 ID3 标签），下次播放直接读本地文件。
 
-配套管理页面提供：自动下载开关、ID3 开关、保存路径模板、自动下载历史与失败原因。
+配套管理页面提供：自动下载开关、ID3 开关、保存路径模板、自动下载历史与失败原因。历史记录持久化在插件存储里，服务重启后仍在。
 
 ## 工作原理
 
@@ -19,7 +19,7 @@
 ├── plugin.json          # 插件清单（entryHash / zipHash 由 builder 生成）
 ├── package.json
 ├── tsconfig.json
-├── src/main.ts          # 插件后端：配置读写 + HTTP 接口
+├── src/main.ts          # 插件后端：配置读写 + 历史持久化 + HTTP 接口
 ├── static/
 │   ├── index.html       # 管理页面（原生 HTML/CSS/JS，无构建依赖）
 │   └── icon.svg
@@ -87,6 +87,15 @@ curl -H "Authorization: Bearer $TOKEN" \
 curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"enabled":true,"embedMetadata":true,"pathTemplate":"downloads/{artist}-{album}/{title}"}' \
   http://<host>:<port>/api/v1/jsplugin/play-autosave/config
+
+# 读取持久化历史（成功/失败计数 + 记录，最多 1000 条）
+curl -H "Authorization: Bearer $TOKEN" \
+  http://<host>:<port>/api/v1/jsplugin/play-autosave/history
+
+# 增量写入历史（管理页面把日志解析结果回传，按 time+songId+结果 去重）
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"items":[{"ok":true,"time":"2026-12-24T17:02:11.500+08:00","songId":103,"title":"Better Days","path":"downloads/Neon/EP/Better Days.mp3"}]}' \
+  http://<host>:<port>/api/v1/jsplugin/play-autosave/history
 ```
 
 路径模板可用变量：`{artist}` `{album}` `{title}`，相对宿主 `music_path`。
@@ -127,7 +136,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 - 只处理插件来源的在线歌曲；手动添加的直链网络歌（无 `plugin_entry_path`）、`bypass_cache` 歌曲、电台/直播不会自动下载。
 - 安装插件之前已经缓存的歌不会补下载，可在对应插件页面批量下载补齐。
-- 下载历史读取服务器日志 `/api/v1/logs/export`（最近 10 MiB），日志滚动后更早记录不可见；手动下载队列的历史不在此页面。
+- 下载历史来自服务器日志 `/api/v1/logs/export`（最近 10 MiB）：管理页面把日志里的 `auto-download completed/failed` 记录增量同步进插件存储（最多 1000 条），服务重启或日志滚动都不会清空已经同步的记录；页面打开时每 20 秒自动同步一次。手动下载队列的历史不在此页面。
 
 ## 许可证
 

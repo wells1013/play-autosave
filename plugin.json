@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/songloft-org/plugin-toolchain/main/schemas/plugin.schema.json",
   "name": "播放自动入库",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "播放过的插件来源网络歌曲在缓存完成后自动下载进本地音乐库，附下载历史与失败原因",
   "author": "wells",
   "license": "MIT",

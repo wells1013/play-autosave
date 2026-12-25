@@ -155,7 +155,7 @@
       <button id="refresh" class="ghost">刷新</button>
     </div>
     <ul id="history" class="history-list"></ul>
-    <div class="history-note">历史来自服务器日志（最近 10 MiB），失败会显示原因；更早的记录会被日志滚动覆盖。</div>
+    <div class="history-note">历史保存在插件存储里（最多 1000 条），服务重启后仍在。记录来自服务器日志（最近 10 MiB），页面打开时每 20 秒自动同步一次。</div>
   </section>
 
   <section class="card note">
@@ -167,7 +167,7 @@
     </ul>
   </section>
 
-  <footer>play-autosave · <span id="ver">1.0.0</span></footer>
+  <footer>play-autosave · <span id="ver">1.0.1</span></footer>
 </div>
 <script>
 (function () {
@@ -185,6 +185,10 @@
   var historyEl = $('history');
 
   var MAX_ITEMS = 100;
+  var INGEST_MAX = 300;
+  var POLL_MS = 20000;
+  var loading = false;
+  var lastLogError = '';
 
   function readToken() {
     var qs = new URLSearchParams(location.search);
@@ -318,10 +322,83 @@
     historyEl.appendChild(li);
   }
 
-  function loadHistory() {
-    refreshEl.disabled = true;
-    statsEl.textContent = '加载中…';
+  // 从宿主日志里解析自动下载记录（新→旧），最多取最近 INGEST_MAX 条用于增量同步
+  function parseLogItems(text) {
+    var lines = text.split('\n');
+    var items = [];
+    // slog 只给需要转义的值加引号：title="On The Ground" 与 title=晴天 都会出现
+    var reOk = /time=(\S+).*msg="auto-download completed" songID=(\d+) title=(?:"([^"]*)"|(\S+)) path=(?:"([^"]*)"|(\S+))/;
+    var reFail = /time=(\S+).*msg="auto-download failed" songID=(\d+) title=(?:"([^"]*)"|(\S+)) error=(?:"([^"]*)"|(\S+))/;
+    for (var i = lines.length - 1; i >= 0 && items.length < INGEST_MAX; i--) {
+      var line = lines[i];
+      if (line.indexOf('auto-download') === -1) continue;
+      var m = reOk.exec(line);
+      if (m) {
+        items.push({ ok: true, time: m[1], songId: Number(m[2]), title: m[3] !== undefined ? m[3] : m[4], path: m[5] !== undefined ? m[5] : m[6] });
+        continue;
+      }
+      m = reFail.exec(line);
+      if (m) {
+        items.push({ ok: false, time: m[1], songId: Number(m[2]), title: m[3] !== undefined ? m[3] : m[4], error: m[5] !== undefined ? m[5] : m[6] });
+      }
+    }
+    return items;
+  }
+
+  function renderStats(data) {
+    statsEl.innerHTML = '';
+    var okEl = document.createElement('span');
+    okEl.className = 'ok';
+    okEl.innerHTML = '成功 <b>' + (data.okCount || 0) + '</b>';
+    var failEl = document.createElement('span');
+    failEl.className = 'fail';
+    failEl.style.marginLeft = '10px';
+    failEl.innerHTML = '失败 <b>' + (data.failCount || 0) + '</b>';
+    statsEl.appendChild(okEl);
+    statsEl.appendChild(failEl);
+
+    var items = data.items || [];
+    if (items.length > 0) {
+      var tip = document.createElement('span');
+      tip.style.marginLeft = '10px';
+      tip.textContent = items.length > MAX_ITEMS
+        ? '共 ' + (data.total || items.length) + ' 条 · 显示最近 ' + MAX_ITEMS + ' 条'
+        : '共 ' + (data.total || items.length) + ' 条';
+      statsEl.appendChild(tip);
+    }
+    if (lastLogError) {
+      var warn = document.createElement('span');
+      warn.style.marginLeft = '10px';
+      warn.style.color = '#a12c2c';
+      warn.textContent = '日志读取失败：' + lastLogError;
+      statsEl.appendChild(warn);
+    }
+  }
+
+  function renderHistory(data) {
+    var items = (data.items || []).slice(0, MAX_ITEMS);
+    renderStats(data);
     historyEl.innerHTML = '';
+    if (items.length === 0) {
+      var empty = document.createElement('div');
+      empty.className = 'history-empty';
+      empty.textContent = lastLogError
+        ? '暂无已保存的历史。'
+        : '还没有自动下载记录，播放一首插件来源的歌试试。';
+      historyEl.appendChild(empty);
+      return;
+    }
+    for (var k = 0; k < items.length; k++) addRow(items[k]);
+  }
+
+  // 读日志 → 增量写入插件存储 → 用插件返回的持久化历史渲染
+  function loadHistory(silent) {
+    if (loading) return;
+    loading = true;
+    if (!silent) {
+      refreshEl.disabled = true;
+      statsEl.textContent = '加载中…';
+    }
     var token = readToken();
     var headers = {};
     if (token) headers['Authorization'] = 'Bearer ' + token;
@@ -329,69 +406,39 @@
       if (!res.ok) throw new Error('HTTP ' + res.status);
       return res.text();
     }).then(function (text) {
-      var lines = text.split('\n');
-      var okCount = 0;
-      var failCount = 0;
-      var items = [];
-      var reOk = /time=(\S+).*msg="auto-download completed" songID=(\d+) title="([^"]*)" path="([^"]*)"/;
-      var reFail = /time=(\S+).*msg="auto-download failed" songID=(\d+) title="([^"]*)" error="([^"]*)"/;
-      for (var i = lines.length - 1; i >= 0; i--) {
-        var line = lines[i];
-        if (line.indexOf('auto-download') === -1) continue;
-        var m = reOk.exec(line);
-        if (m) {
-          okCount++;
-          if (items.length < MAX_ITEMS) {
-            items.push({ ok: true, time: m[1], songId: m[2], title: m[3], path: m[4] });
-          }
-          continue;
-        }
-        m = reFail.exec(line);
-        if (m) {
-          failCount++;
-          if (items.length < MAX_ITEMS) {
-            items.push({ ok: false, time: m[1], songId: m[2], title: m[3], error: m[4] });
-          }
-        }
-      }
-      statsEl.innerHTML = '';
-      var okEl = document.createElement('span');
-      okEl.className = 'ok';
-      okEl.innerHTML = '成功 <b>' + okCount + '</b>';
-      var failEl = document.createElement('span');
-      failEl.className = 'fail';
-      failEl.style.marginLeft = '10px';
-      failEl.innerHTML = '失败 <b>' + failCount + '</b>';
-      var tip = document.createElement('span');
-      tip.style.marginLeft = '10px';
-      tip.textContent = '最近 ' + items.length + ' 条';
-      statsEl.appendChild(okEl);
-      statsEl.appendChild(failEl);
-      if (items.length > 0) statsEl.appendChild(tip);
-
-      if (items.length === 0) {
-        var empty = document.createElement('div');
-        empty.className = 'history-empty';
-        empty.textContent = '还没有自动下载记录，播放一首插件来源的歌试试。';
-        historyEl.appendChild(empty);
-      } else {
-        for (var k = 0; k < items.length; k++) addRow(items[k]);
-      }
+      lastLogError = '';
+      return api('/history', { method: 'POST', body: { items: parseLogItems(text) } });
+    }).catch(function (e) {
+      // 日志不可用时退回插件里已保存的历史，避免整块清空
+      lastLogError = e.message || String(e);
+      return api('/history');
+    }).then(function (data) {
+      renderHistory(data || {});
     }).catch(function (e) {
       statsEl.textContent = '历史加载失败';
+      historyEl.innerHTML = '';
       var err = document.createElement('div');
       err.className = 'history-empty';
-      err.textContent = '读取服务器日志失败：' + (e.message || e);
+      err.textContent = '读取历史失败：' + (e.message || e);
       historyEl.appendChild(err);
     }).then(function () {
+      loading = false;
       refreshEl.disabled = false;
     });
   }
 
-  refreshEl.addEventListener('click', loadHistory);
+  refreshEl.addEventListener('click', function () { loadHistory(false); });
+
+  // 页面可见时定时增量同步，保证记录在服务重启前已经落到插件存储
+  setInterval(function () {
+    if (document.visibilityState === 'visible') loadHistory(true);
+  }, POLL_MS);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') loadHistory(true);
+  });
 
   loadStatus();
-  loadHistory();
+  loadHistory(false);
 })();
 </script>
 </body>
